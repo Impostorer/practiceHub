@@ -442,7 +442,7 @@ class _SubjectDetailScreenState extends State<SubjectDetailScreen> {
                           ),
                           const SizedBox(width: 4),
                           Text(
-                            'выполнена: ${practice.dateComplete}',
+                            'Выполнена: ${practice.dateComplete}',
                             style:
                                 Theme.of(context).textTheme.bodySmall?.copyWith(
                                       color: Colors.green,
