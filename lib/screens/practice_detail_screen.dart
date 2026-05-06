@@ -1,3 +1,4 @@
+import '../services/api_service.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'dart:typed_data';
@@ -8,6 +9,7 @@ import '../models/practice_model.dart';
 import '../models/task_model.dart';
 import '../src/core/providers/task_provider.dart';
 import '../src/core/providers/practice_provider.dart';
+import '../src/core/providers/auth_provider.dart';
 
 class PracticeDetailScreen extends StatefulWidget {
   const PracticeDetailScreen({super.key});
@@ -20,12 +22,18 @@ class _PracticeDetailScreenState extends State<PracticeDetailScreen> {
   Practice? _practice;
   bool _initialLoad = true;
   bool _isLoading = true;
+  bool _isTeacher = false; // ← Проверка роли
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final practice = ModalRoute.of(context)!.settings.arguments as Practice;
+      
+      // Проверяем роль пользователя
+      final authProvider = Provider.of<AuthProvider>(context, listen: false);
+      _isTeacher = authProvider.role == 'teacher';
+      
       setState(() {
         _practice = practice;
         _isLoading = false;
@@ -47,9 +55,33 @@ class _PracticeDetailScreenState extends State<PracticeDetailScreen> {
 
     final taskProvider = Provider.of<TaskProvider>(context, listen: false);
     await taskProvider.loadTasksByPractice(_practice!.id);
+    
+    // Обновляем данные практики
+    final practiceProvider = Provider.of<PracticeProvider>(context, listen: false);
+    final practices = await Provider.of<ApiService>(context, listen: false)
+        .getPracticesBySubject(_practice!.idSubject);
+    final updatedPractice = practices.firstWhere((p) => p.id == _practice!.id);
+    
+    if (mounted) {
+      setState(() {
+        _practice = updatedPractice;
+      });
+    }
   }
 
   Future<void> _deleteTask(int taskId, String taskDescription) async {
+    // Только учитель может удалять задачи
+    if (!_isTeacher) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Только учитель может удалять задачи'),
+          backgroundColor: Colors.red,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    
     final taskProvider = Provider.of<TaskProvider>(context, listen: false);
 
     try {
@@ -333,7 +365,7 @@ class _PracticeDetailScreenState extends State<PracticeDetailScreen> {
               task.file.isNotEmpty && task.file != 'Нет файла';
           return Dismissible(
             key: Key('task-${task.id}'),
-            direction: DismissDirection.endToStart,
+            direction: _isTeacher ? DismissDirection.endToStart : DismissDirection.none,
             background: Container(
               decoration: BoxDecoration(
                 color: Colors.red,
@@ -357,12 +389,16 @@ class _PracticeDetailScreenState extends State<PracticeDetailScreen> {
                 ],
               ),
             ),
-            confirmDismiss: (direction) async {
-              return await _showDeleteConfirmation(context, task.description);
-            },
-            onDismissed: (direction) async {
-              await _deleteTask(task.id, task.description);
-            },
+            confirmDismiss: _isTeacher 
+                ? (direction) async {
+                    return await _showDeleteConfirmation(context, task.description);
+                  }
+                : null,
+            onDismissed: _isTeacher
+                ? (direction) async {
+                    await _deleteTask(task.id, task.description);
+                  }
+                : null,
             child: Card(
               margin: const EdgeInsets.only(bottom: 12),
               elevation: 2,
@@ -373,7 +409,6 @@ class _PracticeDetailScreenState extends State<PracticeDetailScreen> {
                   padding: const EdgeInsets.all(16),
                   child: Row(
                     children: [
-                      // Иконка файла с возможностью нажатия
                       GestureDetector(
                         onTap: isFileAvailable
                             ? () {
@@ -420,7 +455,6 @@ class _PracticeDetailScreenState extends State<PracticeDetailScreen> {
                               overflow: TextOverflow.ellipsis,
                             ),
                             const SizedBox(height: 8),
-                            // Блок файла с возможностью нажатия
                             if (isFileAvailable)
                               GestureDetector(
                                 onTap: () {
@@ -571,12 +605,15 @@ class _PracticeDetailScreenState extends State<PracticeDetailScreen> {
           ],
         ),
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () {
-          _showCreateTaskDialog(context, _practice!.id);
-        },
-        child: const Icon(Icons.add),
-      ),
+      // ← Показывать кнопку добавления только учителю
+      floatingActionButton: _isTeacher
+          ? FloatingActionButton(
+              onPressed: () {
+                _showCreateTaskDialog(context, _practice!.id);
+              },
+              child: const Icon(Icons.add),
+            )
+          : null,
     );
   }
 
@@ -603,78 +640,86 @@ class _PracticeDetailScreenState extends State<PracticeDetailScreen> {
             ],
           ),
         ),
-        GestureDetector(
-          onTap: () async {
-            final practiceProvider =
-                Provider.of<PracticeProvider>(context, listen: false);
+        // ← Статус: кликабельный только для учителя
+        _isTeacher
+            ? GestureDetector(
+                onTap: () async {
+                  final practiceProvider =
+                      Provider.of<PracticeProvider>(context, listen: false);
 
-            try {
-              await practiceProvider.togglePracticeCondition(practice.id);
-              await _refreshData();
+                  try {
+                    await practiceProvider.togglePracticeCondition(practice.id);
+                    await _refreshData();
 
-              if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(practice.condition == 'выполнена'
-                        ? 'Практика отмечена как не выполненная'
-                        : 'Практика отмечена как выполненная'),
-                    backgroundColor: Colors.green,
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
-              }
-            } catch (e) {
-              if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text('Ошибка при изменении статуса: $e'),
-                    backgroundColor: Colors.red,
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
-              }
-            }
-          },
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(practice.condition == 'выполнена'
+                              ? 'Практика отмечена как не выполненная'
+                              : 'Практика отмечена как выполненная'),
+                          backgroundColor: Colors.green,
+                          behavior: SnackBarBehavior.floating,
+                        ),
+                      );
+                    }
+                  } catch (e) {
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text('Ошибка при изменении статуса: $e'),
+                          backgroundColor: Colors.red,
+                          behavior: SnackBarBehavior.floating,
+                        ),
+                      );
+                    }
+                  }
+                },
+                child: _buildStatusBadge(practice),
+              )
+            : _buildStatusBadge(practice), // ← Студент видит статус без возможности клика
+      ],
+    );
+  }
+
+  // ← Вынесли статус в отдельный виджет
+  Widget _buildStatusBadge(Practice practice) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: practice.condition == 'выполнена'
+            ? Colors.green.withOpacity(0.1)
+            : Colors.orange.withOpacity(0.1),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: practice.condition == 'выполнена'
+              ? Colors.green
+              : Colors.orange,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            practice.condition == 'выполнена'
+                ? Icons.check_circle
+                : Icons.access_time,
+            size: 16,
+            color: practice.condition == 'выполнена'
+                ? Colors.green
+                : Colors.orange,
+          ),
+          const SizedBox(width: 6),
+          Text(
+            practice.condition,
+            style: TextStyle(
               color: practice.condition == 'выполнена'
-                  ? Colors.green.withOpacity(0.1)
-                  : Colors.orange.withOpacity(0.1),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(
-                color: practice.condition == 'выполнена'
-                    ? Colors.green
-                    : Colors.orange,
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  practice.condition == 'выполнена'
-                      ? Icons.check_circle
-                      : Icons.access_time,
-                  size: 16,
-                  color: practice.condition == 'выполнена'
-                      ? Colors.green
-                      : Colors.orange,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  practice.condition,
-                  style: TextStyle(
-                    color: practice.condition == 'выполнена'
-                        ? Colors.green
-                        : Colors.orange,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
+                  ? Colors.green
+                  : Colors.orange,
+              fontWeight: FontWeight.w600,
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -805,7 +850,7 @@ class _PracticeDetailScreenState extends State<PracticeDetailScreen> {
           ),
           const SizedBox(height: 8),
           Text(
-            'Добавьте первую задачу',
+            _isTeacher ? 'Добавьте первую задачу' : 'Учитель ещё не добавил задачи',
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                   color: Colors.grey[500],
                 ),

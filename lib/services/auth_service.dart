@@ -30,15 +30,21 @@ class AuthService {
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
         final authResponse = AuthResponse.fromJson(data);
+
+        print('🔍 ДАННЫЕ ОТ API: $data'); // ← ДОБАВИТЬ
         
-        // Сохраняем данные пользователя
+        // Сохраняем ВСЕ данные пользователя включая роль
         await sharedPreferences.saveUserData(
           userId: authResponse.userId,
           username: authResponse.username,
           displayName: authResponse.displayName,
+          role: data['role'],  // ← ВАЖНО: сохраняем роль
           accessToken: authResponse.accessToken,
           refreshToken: authResponse.refreshToken,
         );
+
+        print('🔍 СРАЗУ ПОСЛЕ СОХРАНЕНИЯ:');  // ← ДОБАВИТЬ
+        print('🔍 Роль из SharedPreferences: ${sharedPreferences.getRole()}'); // ← ДОБАВИТЬ
         
         return authResponse;
       } else {
@@ -50,34 +56,40 @@ class AuthService {
   }
 
   // ===== РЕГИСТРАЦИЯ =====
-  Future<AuthResponse> register(String username, String password, {String? displayName}) async {
+  Future<AuthResponse> register(String username, String password,
+      {String? displayName, String role = 'student'}) async {
     try {
       final response = await client.post(
         Uri.parse('$baseUrl/auth/register'),
         headers: {'Content-Type': 'application/json'},
-        body: json.encode(RegisterRequest(
-          username: username,
-          password: password,
-          displayName: displayName,
-        ).toJson()),
+        body: json.encode({
+          'username': username,
+          'password': password,
+          'display_name': displayName,
+          'role': role, // ← Уже строка 'student' или 'teacher'
+        }),
       );
 
       if (response.statusCode == 200 || response.statusCode == 201) {
         final data = json.decode(response.body);
         final authResponse = AuthResponse.fromJson(data);
-        
+
         // Сохраняем данные пользователя
         await sharedPreferences.saveUserData(
           userId: authResponse.userId,
           username: authResponse.username,
           displayName: authResponse.displayName,
+          role: data['role'],
           accessToken: authResponse.accessToken,
           refreshToken: authResponse.refreshToken,
         );
-        
+
         return authResponse;
       } else {
-        throw Exception('Ошибка регистрации: ${response.statusCode}');
+        // ДОБАВИТЬ детали ошибки
+        final errorData = json.decode(response.body);
+        throw Exception(
+            'Ошибка регистрации: ${errorData['detail'] ?? response.body}');
       }
     } catch (e) {
       throw Exception('Ошибка сети: $e');
@@ -140,10 +152,10 @@ class AuthService {
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
         final user = User.fromJson(data);
-        
+
         // Обновляем отображаемое имя
         await sharedPreferences.updateDisplayName(newDisplayName);
-        
+
         return user;
       } else {
         throw Exception('Ошибка обновления профиля: ${response.statusCode}');

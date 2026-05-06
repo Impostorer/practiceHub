@@ -1,4 +1,4 @@
-// shared_preferences_service.dart
+// lib/services/shared_preferences_service.dart
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -9,6 +9,7 @@ class SharedPreferencesService {
   static const String _userIdKey = 'user_id';
   static const String _usernameKey = 'username';
   static const String _displayNameKey = 'display_name';
+  static const String _roleKey = 'user_role';           // ← ДОБАВЛЕНО
   static const String _isLoggedInKey = 'is_logged_in';
   static const String _tokenExpiryKey = 'token_expiry';
   static const String _lastLoginKey = 'last_login';
@@ -39,43 +40,34 @@ class SharedPreferencesService {
     _prefs = await SharedPreferences.getInstance();
   }
 
-  // Проверка инициализации
   void _checkInitialization() {
     if (_prefs == null) {
       throw Exception('SharedPreferencesService не инициализирован. Вызовите getInstance()');
     }
   }
 
-  // ===== МЕТОДЫ ДЛЯ РАБОТЫ С ТОКЕНАМИ АВТОРИЗАЦИИ =====
-
-  /// Сохранение access токена
+  // ===== МЕТОДЫ ДЛЯ РАБОТЫ С ТОКЕНАМИ =====
   Future<void> saveAccessToken(String token) async {
     _checkInitialization();
     await _prefs!.setString(_accessTokenKey, token);
-    
-    // Автоматически устанавливаем время истечения токена
     await _setTokenExpiry(token);
   }
 
-  /// Получение access токена
   String? getAccessToken() {
     _checkInitialization();
     return _prefs!.getString(_accessTokenKey);
   }
 
-  /// Сохранение refresh токена
   Future<void> saveRefreshToken(String token) async {
     _checkInitialization();
     await _prefs!.setString(_refreshTokenKey, token);
   }
 
-  /// Получение refresh токена
   String? getRefreshToken() {
     _checkInitialization();
     return _prefs!.getString(_refreshTokenKey);
   }
 
-  /// Удаление токенов
   Future<void> removeTokens() async {
     _checkInitialization();
     await _prefs!.remove(_accessTokenKey);
@@ -84,12 +76,11 @@ class SharedPreferencesService {
   }
 
   // ===== МЕТОДЫ ДЛЯ РАБОТЫ С ДАННЫМИ ПОЛЬЗОВАТЕЛЯ =====
-
-  /// Сохранение всех данных пользователя
   Future<void> saveUserData({
     required int userId,
     required String username,
     String? displayName,
+    String? role,            // ← ДОБАВЛЕНО
     String? accessToken,
     String? refreshToken,
   }) async {
@@ -100,6 +91,10 @@ class SharedPreferencesService {
     
     if (displayName != null) {
       await _prefs!.setString(_displayNameKey, displayName);
+    }
+    
+    if (role != null) {      // ← ДОБАВЛЕНО
+      await _prefs!.setString(_roleKey, role);
     }
     
     if (accessToken != null) {
@@ -114,53 +109,60 @@ class SharedPreferencesService {
     await _setLastLogin();
   }
 
-  /// Получение ID пользователя
   int? getUserId() {
     _checkInitialization();
     return _prefs!.getInt(_userIdKey);
   }
 
-  /// Получение имени пользователя
   String? getUsername() {
     _checkInitialization();
     return _prefs!.getString(_usernameKey);
   }
 
-  /// Получение отображаемого имени
   String? getDisplayName() {
     _checkInitialization();
     return _prefs!.getString(_displayNameKey);
   }
 
-  /// Обновление отображаемого имени
+  // ← ДОБАВЛЕНО
+  String? getRole() {
+    _checkInitialization();
+    return _prefs!.getString(_roleKey);
+  }
+
   Future<void> updateDisplayName(String displayName) async {
     _checkInitialization();
     await _prefs!.setString(_displayNameKey, displayName);
   }
 
   // ===== МЕТОДЫ ДЛЯ ПРОВЕРКИ АУТЕНТИФИКАЦИИ =====
-
-  /// Проверка, авторизован ли пользователь
   Future<bool> isLoggedIn() async {
-  _checkInitialization();
-  
-  try {
-    final isLoggedIn = _prefs!.getBool(_isLoggedInKey) ?? false;
-    final token = getAccessToken();
+    _checkInitialization();
     
-    if (!isLoggedIn || token == null) {
+    try {
+      final isLoggedIn = _prefs!.getBool(_isLoggedInKey) ?? false;
+      final token = getAccessToken();
+      
+      // Если нет токена или флага - точно не залогинен
+      if (!isLoggedIn || token == null) {
+        return false;
+      }
+      
+      // Проверяем валидность токена, но НЕ СБРАСЫВАЕМ isLoggedIn если проверка упала
+      try {
+        return await isTokenValid();
+      } catch (e) {
+        print('⚠️ Ошибка проверки токена, но считаем что залогинены: $e');
+        // Если проверка упала - всё равно считаем что залогинены
+        // Токен будет обновлён при следующем запросе к API
+        return true; // ← ВАЖНО: возвращаем true при ошибке проверки!
+      }
+    } catch (e) {
+      print('Ошибка проверки статуса входа: $e');
       return false;
     }
-    
-    // Проверяем валидность токена
-    return await isTokenValid();
-  } catch (e) {
-    print('Ошибка проверки статуса входа: $e');
-    return false;
   }
-}
 
-  /// Установка статуса авторизации
   Future<void> setLoggedIn(bool value) async {
     _checkInitialization();
     await _prefs!.setBool(_isLoggedInKey, value);
@@ -173,43 +175,34 @@ class SharedPreferencesService {
   }
 
   // ===== МЕТОДЫ ДЛЯ РАБОТЫ С JWT ТОКЕНАМИ =====
-
-  /// Проверка валидности токена (по expiration claim)
   Future<bool> isTokenValid() async {
     final token = getAccessToken();
     if (token == null) return false;
 
     try {
-      // Парсим JWT токен
       final parts = token.split('.');
       if (parts.length != 3) {
-        return false; // Невалидный формат JWT
+        return false;
       }
 
-      // Декодируем payload
       final payload = _decodeJwtPayload(parts[1]);
       if (payload == null) return false;
 
-      // Проверяем expiration claim
       if (payload.containsKey('exp')) {
         final expiry = DateTime.fromMillisecondsSinceEpoch(payload['exp'] * 1000);
         final now = DateTime.now();
-        
-        // Добавляем буфер 5 минут для безопасного обновления
         final buffer = const Duration(minutes: 5);
         final expiryWithBuffer = expiry.subtract(buffer);
-        
         return now.isBefore(expiryWithBuffer);
       }
 
-      return true; // Токен без exp считается валидным
+      return true;
     } catch (e) {
       print('Ошибка проверки токена: $e');
       return false;
     }
   }
 
-  /// Получение времени истечения токена
   DateTime? getTokenExpiry() {
     _checkInitialization();
     final expiryString = _prefs!.getString(_tokenExpiryKey);
@@ -219,7 +212,6 @@ class SharedPreferencesService {
     return null;
   }
 
-  /// Установка времени истечения токена
   Future<void> _setTokenExpiry(String token) async {
     try {
       final parts = token.split('.');
@@ -235,16 +227,10 @@ class SharedPreferencesService {
     }
   }
 
-  /// Декодирование JWT payload
   Map<String, dynamic>? _decodeJwtPayload(String payload) {
     try {
-      // Добавляем padding если нужно
       String normalizedPayload = base64Url.normalize(payload);
-      
-      // Декодируем base64
       final decoded = utf8.decode(base64Url.decode(normalizedPayload));
-      
-      // Парсим JSON
       return json.decode(decoded);
     } catch (e) {
       print('Ошибка декодирования JWT payload: $e');
@@ -253,23 +239,20 @@ class SharedPreferencesService {
   }
 
   // ===== МЕТОДЫ ДЛЯ УПРАВЛЕНИЯ СЕССИЕЙ =====
-
-  /// Очистка всех данных пользователя
   Future<void> clearAllUserData() async {
     _checkInitialization();
     
-    // Удаляем все ключи связанные с пользователем
     await _prefs!.remove(_accessTokenKey);
     await _prefs!.remove(_refreshTokenKey);
     await _prefs!.remove(_userIdKey);
     await _prefs!.remove(_usernameKey);
     await _prefs!.remove(_displayNameKey);
+    await _prefs!.remove(_roleKey);       // ← ДОБАВЛЕНО
     await _prefs!.remove(_isLoggedInKey);
     await _prefs!.remove(_tokenExpiryKey);
     await _prefs!.remove(_lastLoginKey);
   }
 
-  /// Получение времени последнего входа
   DateTime? getLastLogin() {
     _checkInitialization();
     final lastLoginString = _prefs!.getString(_lastLoginKey);
@@ -279,71 +262,60 @@ class SharedPreferencesService {
     return null;
   }
 
-  /// Установка времени последнего входа
   Future<void> _setLastLogin() async {
     _checkInitialization();
     await _prefs!.setString(_lastLoginKey, DateTime.now().toIso8601String());
   }
 
   // ===== МЕТОДЫ ДЛЯ НАСТРОЕК ПРИЛОЖЕНИЯ =====
-
-  /// Сохранение темы приложения
   Future<void> saveTheme(String theme) async {
     _checkInitialization();
     await _prefs!.setString(_appThemeKey, theme);
   }
 
-  /// Получение темы приложения
   String getTheme() {
     _checkInitialization();
     return _prefs!.getString(_appThemeKey) ?? 'light';
   }
 
-  /// Сохранение языка приложения
   Future<void> saveLanguage(String language) async {
     _checkInitialization();
     await _prefs!.setString(_languageKey, language);
   }
 
-  /// Получение языка приложения
   String getLanguage() {
     _checkInitialization();
     return _prefs!.getString(_languageKey) ?? 'ru';
   }
 
-  /// Включение/отключение уведомлений
   Future<void> setNotificationsEnabled(bool enabled) async {
     _checkInitialization();
     await _prefs!.setBool(_notificationsEnabledKey, enabled);
   }
 
-  /// Проверка включены ли уведомления
   bool getNotificationsEnabled() {
     _checkInitialization();
     return _prefs!.getBool(_notificationsEnabledKey) ?? true;
   }
 
-  /// Включение/отключение биометрии
   Future<void> setBiometricEnabled(bool enabled) async {
     _checkInitialization();
     await _prefs!.setBool(_biometricEnabledKey, enabled);
   }
 
-  /// Проверка включена ли биометрия
   bool getBiometricEnabled() {
     _checkInitialization();
     return _prefs!.getBool(_biometricEnabledKey) ?? false;
   }
 
   // ===== ВСПОМОГАТЕЛЬНЫЕ МЕТОДЫ =====
-
-  /// Получение всех данных пользователя
   Map<String, dynamic> getAllUserData() {
     _checkInitialization();
     return {
       'user_id': getUserId(),
       'username': getUsername(),
       'display_name': getDisplayName(),
+      'role': getRole(),                // ← ДОБАВЛЕНО
       'access_token': getAccessToken(),
       'refresh_token': getRefreshToken(),
       'is_logged_in': _prefs!.getBool(_isLoggedInKey) ?? false,
@@ -356,7 +328,6 @@ class SharedPreferencesService {
     };
   }
 
-  /// Печать всех данных для отладки
   Future<void> printAllData() async {
     final data = getAllUserData();
     print('=== SHARED PREFERENCES DATA ===');
@@ -366,7 +337,6 @@ class SharedPreferencesService {
     print('===============================');
   }
 
-  /// Проверка первого запуска приложения
   Future<bool> isFirstLaunch() async {
     _checkInitialization();
     final firstLaunchKey = 'first_launch';
@@ -379,41 +349,32 @@ class SharedPreferencesService {
     return isFirstLaunch;
   }
 
-  /// Очистка всех данных (полный сброс)
   Future<void> clearAllData() async {
     _checkInitialization();
     await _prefs!.clear();
   }
 
-  /// Проверка наличия ключа
   bool containsKey(String key) {
     _checkInitialization();
     return _prefs!.containsKey(key);
   }
 
-  /// Получение всех ключей
   Set<String> getAllKeys() {
     _checkInitialization();
     return _prefs!.getKeys();
   }
 
-  /// Удаление конкретного ключа
   Future<void> remove(String key) async {
     _checkInitialization();
     await _prefs!.remove(key);
   }
 
-  // ===== МЕТОДЫ ДЛЯ БЕЗОПАСНОГО ХРАНЕНИЯ =====
-
-  /// Сохранение зашифрованных данных (базовая реализация)
   Future<void> saveEncrypted(String key, String value) async {
     _checkInitialization();
-    // В реальном приложении здесь должно быть шифрование
     final encodedValue = base64.encode(utf8.encode(value));
     await _prefs!.setString('enc_$key', encodedValue);
   }
 
-  /// Получение расшифрованных данных
   String? getEncrypted(String key) {
     _checkInitialization();
     final encodedValue = _prefs!.getString('enc_$key');

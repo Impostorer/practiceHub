@@ -1,7 +1,7 @@
 // screens/register_screen.dart
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../src/core/providers/auth_provider.dart'; 
+import '../src/core/providers/auth_provider.dart';
 import 'login_screen.dart';
 
 class RegisterScreen extends StatefulWidget {
@@ -17,8 +17,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
   final _displayNameController = TextEditingController();
+
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
+  String _selectedRole = 'student';
 
   @override
   void dispose() {
@@ -42,18 +44,19 @@ class _RegisterScreenState extends State<RegisterScreen> {
       }
 
       final authProvider = Provider.of<AuthProvider>(context, listen: false);
-      
+
       try {
         await authProvider.register(
           _usernameController.text.trim(),
           _passwordController.text,
-          displayName: _displayNameController.text.trim().isEmpty 
-              ? null 
+          displayName: _displayNameController.text.trim().isEmpty
+              ? null
               : _displayNameController.text.trim(),
+          role: _selectedRole, // ← ДОБАВИТЬ: передаём роль
         );
-        
+
         if (authProvider.isAuthenticated && mounted) {
-          Navigator.pushReplacementNamed(context, '/home');
+          Navigator.pushReplacementNamed(context, '/');
         }
       } catch (e) {
         if (mounted) {
@@ -88,6 +91,160 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   key: _formKey,
                   child: Column(
                     children: [
+                      // ← НАЧАЛО НОВОГО БЛОКА: Выбор роли
+                      const Text(
+                        'Выберите роль',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+
+                      // Карточка "Учитель"
+                      Card(
+                        color: _selectedRole == 'teacher'
+                            ? Colors.blue.withOpacity(0.1)
+                            : Colors.grey[50],
+                        child: InkWell(
+                          onTap: () {
+                            setState(() {
+                              _selectedRole = 'teacher';
+                            });
+                          },
+                          borderRadius: BorderRadius.circular(12),
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 50,
+                                  height: 50,
+                                  decoration: BoxDecoration(
+                                    color: _selectedRole == 'teacher'
+                                        ? Colors.blue
+                                        : Colors.grey[300],
+                                    borderRadius: BorderRadius.circular(25),
+                                  ),
+                                  child: const Icon(
+                                    Icons.school,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                const SizedBox(width: 16),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      const Text(
+                                        'Учитель',
+                                        style: TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        'Создаю предметы и проверяю задания',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: Colors.grey[600],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Radio<String>(
+                                  value: 'teacher',
+                                  groupValue: _selectedRole,
+                                  onChanged: (value) {
+                                    setState(() {
+                                      _selectedRole = value!;
+                                    });
+                                  },
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+
+                      const SizedBox(height: 12),
+
+                      // Карточка "Студент"
+                      Card(
+                        color: _selectedRole == 'student'
+                            ? Colors.green.withOpacity(0.1)
+                            : Colors.grey[50],
+                        child: InkWell(
+                          onTap: () {
+                            setState(() {
+                              _selectedRole = 'student';
+                            });
+                          },
+                          borderRadius: BorderRadius.circular(12),
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 50,
+                                  height: 50,
+                                  decoration: BoxDecoration(
+                                    color: _selectedRole == 'student'
+                                        ? Colors.green
+                                        : Colors.grey[300],
+                                    borderRadius: BorderRadius.circular(25),
+                                  ),
+                                  child: const Icon(
+                                    Icons.person,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                const SizedBox(width: 16),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      const Text(
+                                        'Студент',
+                                        style: TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        'Выполняю задания и отправляю на проверку',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: Colors.grey[600],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Radio<String>(
+                                  value: 'student',
+                                  groupValue: _selectedRole,
+                                  onChanged: (value) {
+                                    setState(() {
+                                      _selectedRole = value!;
+                                    });
+                                  },
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+
+                      const SizedBox(height: 24),
+                      // ← КОНЕЦ БЛОКА ВЫБОРА РОЛИ
+
+                      // Поля ввода (существующий код)
                       TextFormField(
                         controller: _displayNameController,
                         decoration: const InputDecoration(
@@ -159,7 +316,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                             ),
                             onPressed: () {
                               setState(() {
-                                _obscureConfirmPassword = !_obscureConfirmPassword;
+                                _obscureConfirmPassword =
+                                    !_obscureConfirmPassword;
                               });
                             },
                           ),
@@ -173,18 +331,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         },
                       ),
                       const SizedBox(height: 24),
-                      
+
                       if (authProvider.error != null)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 16),
                           child: Text(
                             authProvider.error!,
-                            style: const TextStyle(
-                              color: Colors.red,
-                            ),
+                            style: const TextStyle(color: Colors.red),
                           ),
                         ),
-                      
+
                       SizedBox(
                         width: double.infinity,
                         height: 50,
@@ -196,7 +352,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                   height: 20,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2,
-                                    valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                                    valueColor: AlwaysStoppedAnimation<Color>(
+                                        Colors.white),
                                   ),
                                 )
                               : const Text(
@@ -205,9 +362,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                 ),
                         ),
                       ),
-                      
+
                       const SizedBox(height: 16),
-                      
+
                       TextButton(
                         onPressed: () {
                           Navigator.pop(context);

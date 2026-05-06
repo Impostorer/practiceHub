@@ -89,4 +89,9 @@ class SubjectProvider with ChangeNotifier {
     _error = null;
     notifyListeners();
   }
+
+  void setSubjects(List<Subject> subjects) {
+    _subjects = subjects;
+    notifyListeners();
+  }
 }

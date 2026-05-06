@@ -1,3 +1,4 @@
+import '../services/api_service.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../models/subject_model.dart';
@@ -23,9 +24,20 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _loadSubjects() async {
     try {
-      await Provider.of<SubjectProvider>(context, listen: false).loadSubjects();
+      final authProvider = Provider.of<AuthProvider>(context, listen: false);
+      final apiService = Provider.of<ApiService>(context, listen: false);
+      final subjectProvider = Provider.of<SubjectProvider>(context, listen: false);
+      
+      // Учитель видит только свои предметы
+      if (authProvider.role == 'teacher') {
+        final teacherSubjects = await apiService.getTeacherSubjects();
+        subjectProvider.setSubjects(teacherSubjects);
+      } else {
+        // Студент видит все (для подписки)
+        await subjectProvider.loadSubjects();
+      }
     } catch (e) {
-      // Обработка ошибки, чтобы приложение не падало
+      // Обработка ошибки
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(

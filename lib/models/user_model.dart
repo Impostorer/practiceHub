@@ -68,6 +68,7 @@ class AuthResponse {
   final String username;
   final String? displayName;
   final String? refreshToken; // Добавлен refresh token
+  final String? role;
 
   AuthResponse({
     required this.accessToken,
@@ -76,6 +77,7 @@ class AuthResponse {
     required this.username,
     this.displayName,
     this.refreshToken,
+    this.role,
   });
 
   factory AuthResponse.fromJson(Map<String, dynamic> json) {
@@ -86,6 +88,7 @@ class AuthResponse {
       username: json['username'],
       displayName: json['display_name'],
       refreshToken: json['refresh_token'],
+      role: json['role'],
     );
   }
 

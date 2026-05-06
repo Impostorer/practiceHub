@@ -3,12 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 // Сервисы
-import 'services/auth_service.dart' as auth_service;
+import 'services/auth_service.dart';
 import 'services/api_service.dart';
 import 'services/shared_preferences_service.dart';
 
 // Провайдеры
-import 'src/core/providers/auth_provider.dart' as auth_provider;
+import 'src/core/providers/auth_provider.dart';
 import 'src/core/providers/subject_provider.dart';
 import 'src/core/providers/practice_provider.dart';
 import 'src/core/providers/task_provider.dart';
@@ -22,6 +22,9 @@ import 'screens/create_subject_screen.dart';
 import 'screens/subject_detail_screen.dart';
 import 'screens/create_practice_screen.dart';
 import 'screens/practice_detail_screen.dart';
+
+// Студенческие экраны
+import 'screens/student/student_home_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -41,12 +44,11 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
-        // Сервисы как провайдеры
         Provider<SharedPreferencesService>(
           create: (_) => sharedPreferences,
         ),
-        Provider<auth_service.AuthService>(
-          create: (context) => auth_service.AuthService(
+        Provider<AuthService>(
+          create: (context) => AuthService(
             sharedPreferences: context.read<SharedPreferencesService>(),
           ),
         ),
@@ -55,12 +57,10 @@ class MyApp extends StatelessWidget {
             sharedPreferences: context.read<SharedPreferencesService>(),
           ),
         ),
-
-        // Провайдеры состояния
-        ChangeNotifierProvider<auth_provider.AuthProvider>(
-          create: (context) => auth_provider.AuthProvider(
-            authService: context.read<auth_service.AuthService>(), // Имя параметра
-            sharedPreferences: context.read<SharedPreferencesService>(), // Имя параметра
+        ChangeNotifierProvider<AuthProvider>(
+          create: (context) => AuthProvider(
+            authService: context.read<AuthService>(),
+            sharedPreferences: context.read<SharedPreferencesService>(),
           ),
         ),
         ChangeNotifierProvider<SubjectProvider>(
@@ -95,6 +95,7 @@ class MyApp extends StatelessWidget {
           '/login': (context) => const LoginScreen(),
           '/register': (context) => const RegisterScreen(),
           '/home': (context) => const HomeScreen(),
+          '/student-home': (context) => const StudentHomeScreen(),
           '/subjects': (context) => const SubjectsScreen(),
           '/create-subject': (context) => const CreateSubjectScreen(),
           '/subject-detail': (context) => const SubjectDetailScreen(),
@@ -116,34 +117,38 @@ class AuthWrapper extends StatefulWidget {
 
 class _AuthWrapperState extends State<AuthWrapper> {
   bool _isInitializing = true;
+  String? _userRole;
 
   @override
   void initState() {
     super.initState();
-    _initializeApp();
+    _checkAuthSync();
   }
 
-  Future<void> _initializeApp() async {
-  final authProvider = Provider.of<auth_provider.AuthProvider>(context, listen: false);
-  
-  try {
-    // Проверяем статус авторизации
-    await authProvider.checkAuthStatus(); // Теперь используем публичный метод
-  } catch (e) {
-    print('Ошибка инициализации: $e');
-  } finally {
-    if (mounted) {
-      setState(() {
-        _isInitializing = false;
-      });
-    }
+  void _checkAuthSync() {
+    final sharedPreferences = SharedPreferencesService();
+    
+    final token = sharedPreferences.getAccessToken();
+    final role = sharedPreferences.getRole();
+    
+    print('🔍 СИНХРОННАЯ ПРОВЕРКА: token=${token != null}, role=$role');
+    
+    _userRole = role;
+    _isInitializing = false;
+    
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final authProvider = Provider.of<AuthProvider>(context, listen: false);
+      await authProvider.checkAuthStatus();
+      if (mounted) {
+        setState(() {
+          _userRole = sharedPreferences.getRole();
+        });
+      }
+    });
   }
-}
 
   @override
   Widget build(BuildContext context) {
-    final authProvider = Provider.of<auth_provider.AuthProvider>(context);
-
     if (_isInitializing) {
       return const Scaffold(
         body: Center(
@@ -159,10 +164,18 @@ class _AuthWrapperState extends State<AuthWrapper> {
       );
     }
 
-    if (authProvider.isAuthenticated) {
-      return const HomeScreen();
-    } else {
+    final hasToken = Provider.of<SharedPreferencesService>(context, listen: false).getAccessToken() != null;
+
+    if (!hasToken) {
       return const LoginScreen();
+    }
+
+    print('🔍 ФИНАЛЬНАЯ роль для экрана: $_userRole');
+    
+    if (_userRole == 'student') {
+      return const StudentHomeScreen();
+    } else {
+      return const HomeScreen();
     }
   }
 }

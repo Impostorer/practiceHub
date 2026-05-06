@@ -35,7 +35,7 @@ class _LoginScreenState extends State<LoginScreen> {
         );
         
         if (authProvider.isAuthenticated && mounted) {
-          Navigator.pushReplacementNamed(context, '/home');
+          Navigator.pushReplacementNamed(context, '/');
         }
       } catch (e) {
         if (mounted) {

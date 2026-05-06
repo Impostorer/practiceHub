@@ -13,6 +13,7 @@ class AuthProvider with ChangeNotifier {
   int? _userId;
   String? _username;
   String? _displayName;
+  String? _role;  // ← ДОБАВЛЕНО
 
   AuthProvider({
     required AuthService authService,
@@ -29,47 +30,51 @@ class AuthProvider with ChangeNotifier {
   int? get userId => _userId;
   String? get username => _username;
   String? get displayName => _displayName;
+  String? get role => _role;  // ← ДОБАВЛЕНО
 
   // ===== ПРОВЕРКА СТАТУСА АВТОРИЗАЦИИ =====
-  Future<void> checkAuthStatus() async { // Убрали нижнее подчеркивание в начале
-  _setLoading(true);
-  _error = null;
-  
-  try {
-    // Проверяем через SharedPreferencesService
-    final isLoggedIn = await _sharedPreferences.isLoggedIn();
+  Future<void> checkAuthStatus() async {
+    _setLoading(true);
+    _error = null;
     
-    if (isLoggedIn) {
-      _isAuthenticated = true;
-      _userId = _sharedPreferences.getUserId();
-      _username = _sharedPreferences.getUsername();
-      _displayName = _sharedPreferences.getDisplayName();
+    try {
+      // Проверяем через SharedPreferencesService
+      final isLoggedIn = await _sharedPreferences.isLoggedIn();
       
-      if (kDebugMode) {
-        print('✅ Пользователь $_username авторизован (ID: $_userId)');
+      if (isLoggedIn) {
+        _isAuthenticated = true;
+        _userId = _sharedPreferences.getUserId();
+        _username = _sharedPreferences.getUsername();
+        _displayName = _sharedPreferences.getDisplayName();
+        _role = _sharedPreferences.getRole();  // ← ДОБАВЛЕНО: загружаем роль
+        
+        if (kDebugMode) {
+          print('✅ Пользователь $_username авторизован (ID: $_userId, роль: $_role)');
+        }
+      } else {
+        _isAuthenticated = false;
+        _userId = null;
+        _username = null;
+        _displayName = null;
+        _role = null;  // ← ДОБАВЛЕНО
+        
+        if (kDebugMode) {
+          print('⚠️ Пользователь не авторизован');
+        }
       }
-    } else {
+    } catch (e) {
       _isAuthenticated = false;
-      _userId = null;
-      _username = null;
-      _displayName = null;
+      _role = null;  // ← ДОБАВЛЕНО
+      _error = 'Ошибка проверки статуса авторизации: $e';
       
       if (kDebugMode) {
-        print('⚠️ Пользователь не авторизован');
+        print('❌ Ошибка при проверке статуса авторизации: $e');
       }
+    } finally {
+      _setLoading(false);
+      notifyListeners();
     }
-  } catch (e) {
-    _isAuthenticated = false;
-    _error = 'Ошибка проверки статуса авторизации: $e';
-    
-    if (kDebugMode) {
-      print('❌ Ошибка при проверке статуса авторизации: $e');
-    }
-  } finally {
-    _setLoading(false);
-    notifyListeners();
   }
-}
 
   // ===== ВХОД =====
   Future<void> login(String username, String password) async {
@@ -83,10 +88,15 @@ class AuthProvider with ChangeNotifier {
       _userId = authResponse.userId;
       _username = authResponse.username;
       _displayName = authResponse.displayName;
+      _role = authResponse.role;  // ← ДОБАВЛЕНО
+      
+      // Сохраняем роль в SharedPreferences через authService
+      // authService.login уже сохраняет все данные
       
       notifyListeners();
       
-      print('✅ Успешный вход: $_username (ID: $_userId)');
+      print('✅ Успешный вход: $_username, роль: $_role');
+      print('🔍 Роль в SharedPreferences: ${_sharedPreferences.getRole()}');
     } catch (e) {
       _error = e.toString();
       notifyListeners();
@@ -97,21 +107,22 @@ class AuthProvider with ChangeNotifier {
   }
 
   // ===== РЕГИСТРАЦИЯ =====
-  Future<void> register(String username, String password, {String? displayName}) async {
+  Future<void> register(String username, String password, {String? displayName, String role = 'student'}) async {
     _setLoading(true);
     _error = null;
 
     try {
-      final authResponse = await _authService.register(username, password, displayName: displayName);
+      final authResponse = await _authService.register(username, password, displayName: displayName, role: role);
       
       _isAuthenticated = true;
       _userId = authResponse.userId;
       _username = authResponse.username;
       _displayName = authResponse.displayName;
+      _role = authResponse.role;  // ← ДОБАВЛЕНО
       
       notifyListeners();
       
-      print('✅ Успешная регистрация: $_username (ID: $_userId)');
+      print('✅ Успешная регистрация: $_username, роль: $_role');
     } catch (e) {
       _error = e.toString();
       notifyListeners();
@@ -132,6 +143,7 @@ class AuthProvider with ChangeNotifier {
       _userId = null;
       _username = null;
       _displayName = null;
+      _role = null;  // ← ДОБАВЛЕНО
       
       notifyListeners();
       
@@ -145,9 +157,6 @@ class AuthProvider with ChangeNotifier {
     }
   }
 
-  // ===== ОБНОВЛЕНИЕ ДАННЫХ ПОЛЬЗОВАТЕЛЯ =====
-  // УДАЛЕН метод updateProfile, так как его нет в AuthService
-  
   // ===== ВСПОМОГАТЕЛЬНЫЕ МЕТОДЫ =====
   void _setLoading(bool loading) {
     _isLoading = loading;
@@ -166,6 +175,7 @@ class AuthProvider with ChangeNotifier {
     print('userId: $_userId');
     print('username: $_username');
     print('displayName: $_displayName');
+    print('role: $_role');  // ← ДОБАВЛЕНО
     print('isLoading: $_isLoading');
     print('error: $_error');
   }
